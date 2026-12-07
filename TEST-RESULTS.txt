@@ -1,0 +1,9 @@
+NEXUS 2.8.11 — verification of this consolidated source archive
+PASS: 81 automated Node.js tests, including integration with mocked WordPress API.
+PASS: local HTTP response self-test (redirects, HTML, challenge and error detection).
+PASS: local page protocol self-test (public Download button, full timer, CAPTCHA/Cloudflare detection, 300 MiB HTTP Range resume and hash).
+PASS: JSX parser, JS and Python syntax, shell syntax and relative import existence.
+PASS: install over a simulated existing app: private configuration/mirror registry, font settings, theme, previous files and package metadata preserved.
+PASS: fresh installation with simulated PS5 React scaffold.
+PASS: PS4 configurator with synthetic API response, repeated install stays unchanged.
+NOT RUN: live PS4 category API, full native PS5 React / SDK build, real console execution.

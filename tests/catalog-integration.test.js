@@ -1,0 +1,53 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createCatalog} from '../app/src/catalog/catalog.js';
+import {makeFS,makeHttp} from './helpers.js';
+const source={name:'DLPSGames',url:'https://dlpsgame.com/wp-json/wp/v2/posts?categories=63019',format:'wordpress-metadata',category:'ps5'};
+test('Integrated WordPress sync paginates, persists metadata and keeps offline copy',async()=>{
+  const FileSystem=makeFS(),calls=[];
+  let offline=false;
+  const Http={request:async(url,opts)=>{
+    assert.equal(opts.method,'GET');
+    if(offline)throw new Error('offline');
+    const page=Number(new URL(url).searchParams.get('page'));
+    calls.push(page);
+    const count=page===1?50:1;
+    return {ok:true,status:200,headers:{'x-wp-totalpages':'2'},json:async()=>Array.from({length:count},(_,i)=>({id:(page-1)*50+i+1,title:{rendered:'Game '+i},date_gmt:'2026-10-10T00:00:00',cover_url:'https://example.org/cover.png'}))};
+  }};
+  const init=()=>{const c=createCatalog({FileSystem,Http,dir:'/data',now:()=>12345});c.init();return c;};
+  let c=init();
+  const s=c.addSource(source);
+  const pending=c.sync(s.id);
+  assert.equal(c.isSyncing(),true);
+  await assert.rejects(c.sync(s.id),/already running/);
+  const res=await pending;
+  assert.equal(c.isSyncing(),false);assert.equal(res[0].ok,true);
+  assert.deepEqual(calls,[1,2]);
+  assert.equal(c.entries().length,51);
+  assert.ok(c.entries().every(e=>e.metadataOnly&&e.downloadUrl===null&&e.cover&&e.sourceName==='DLPSGames'));
+  c=init();assert.equal(c.entries().length,51);
+  offline=true;
+  const failure=await c.sync(s.id);
+  assert.equal(failure[0].usingCache,true);assert.equal(failure[0].ok,false);
+  assert.equal(c.entries().length,51);
+});
+test('Existing catalog configuration can be upgraded without duplicate source IDs',()=>{
+  const FileSystem=makeFS();
+  const c=createCatalog({FileSystem,Http:makeHttp({}),dir:'/data'});c.init();
+  const before=c.addSource({name:source.name,url:source.url});
+  c.setEnabled(before.id,false);
+  const after=c.addSource(source);
+  assert.equal(after.id,before.id);
+  assert.equal(after.enabled,false);
+  assert.equal(c.sources().length,1);
+  assert.equal(c.sources()[0].format,'wordpress-metadata');
+});
+test('Generic permitted JSON feeds still accept asynchronous JSON responses',async()=>{
+  const FileSystem=makeFS(),url='https://example.org/catalog.json';
+  const Http={request:async()=>({ok:true,status:200,json:async()=>({name:'Example',entries:[{id:'one',title:'Example',category:'other',downloadUrl:'https://example.org/file.zip'}]})})};
+  const c=createCatalog({FileSystem,Http,dir:'/data'});c.init();
+  const s=c.addSource({name:'Pippo',url});
+  const result=await c.sync(s.id);
+  assert.equal(result[0].ok,true);
+  assert.equal(c.entries().length,1);
+});

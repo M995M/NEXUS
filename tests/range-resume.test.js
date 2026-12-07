@@ -1,0 +1,46 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chooseRangeBytes,createDownloadManager} from '../app/src/downloads/manager.js';
+import {makeFS,makeDownloads,tick} from './helpers.js';
+const MiB=1024**2;
+test('small known jobs use 2 MiB, large jobs scale within native range count limits',()=>{
+  assert.equal(chooseRangeBytes(300*MiB),2*MiB);
+  assert.equal(chooseRangeBytes(100*1024*MiB),8*MiB);
+  assert.equal(chooseRangeBytes(1024**4),16*MiB);
+  assert.equal(chooseRangeBytes(16*1024**4),256*MiB);
+  assert.equal(chooseRangeBytes(null),null);
+});
+test('persist range size across restart and preserve owned sidecars on pause',async()=>{
+  const fs=makeFS(), native=makeDownloads(fs);
+  const settings={downloadRoot:'/data',connections:8,adaptive:true};
+  const make=()=>createDownloadManager({FileSystem:fs,Downloads:native,dir:'/test-q',getSettings:()=>settings,sleep:async()=>{}});
+  let manager=make();manager.init();
+  const item=manager.add({title:'Own file',downloadUrl:'https://example.org/test.bin',size:300*MiB},'/data/homebrew');
+  assert.equal(native.log[0].rangeBytes,2*MiB);
+  fs.files.set(item.destination+'.part','partial');
+  fs.files.set(item.destination+'.resume','checkpoint');
+  native.last.progress(60*MiB);
+  manager.pause(item.id);await tick();
+  assert.equal(manager.list()[0].state,'paused');
+  assert.equal(fs.exists(item.destination+'.part'),true);
+  assert.equal(fs.exists(item.destination+'.resume'),true);
+  manager=make();manager.init();
+  assert.equal(manager.list()[0].rangeBytes,2*MiB);
+  settings.connections=4;
+  manager.resume(item.id);await tick();
+  assert.equal(native.log[1].rangeBytes,2*MiB);
+  assert.equal(native.log[1].resume,true);
+  assert.equal(native.log[1].destination,native.log[0].destination);
+  native.last.finish();await tick();
+  assert.equal(manager.list()[0].state,'done');
+});
+test('legacy saved jobs keep the native default for checkpoint compatibility',async()=>{
+  const fs=makeFS(), native=makeDownloads(fs);
+  fs.mkdir('/test-q');
+  fs.writeFile('/test-q/downloads.json',JSON.stringify([{id:'old',key:'old',url:'https://example.org/file.bin',destination:'/data/homebrew/file.bin',state:'paused',received:32*MiB,total:300*MiB,expectedBytes:300*MiB,storageRoot:'/data'}]));
+  const manager=createDownloadManager({FileSystem:fs,Downloads:native,dir:'/test-q',getSettings:()=>({connections:8,downloadRoot:'/data'}),sleep:async()=>{}});
+  manager.init();manager.resume('old');
+  assert.equal(native.log[0].rangeBytes,undefined);
+  assert.equal(native.log[0].resume,true);
+  native.last.finish();await tick();
+});

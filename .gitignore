@@ -1,0 +1,15 @@
+node_modules/
+__pycache__/
+*.pyc
+.build/
+.deps/
+dist/
+*.exfat
+*.nexus-tmp
+*.nexus-install-tmp
+*.before-ps4-*
+nexus-backup-*/
+app/config.js
+app/src/downloads/reviewed-mirrors.config.js
+app/src/downloads/authorized-packages.js
+app/src/downloads/filehosts.config.js
